@@ -1,8 +1,11 @@
+
+
+
 import jwt from "jsonwebtoken"
- 
+
 const getLandingController = (req, res) => {
+    console.log(req.user)
     try {
-     
         if (req.cookies && req.cookies.jwt) {
             const data = jwt.verify(req.cookies.jwt, "secret-key")
             res.send("Bienvenido " + data.email)

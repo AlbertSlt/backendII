@@ -1,13 +1,13 @@
-import { loginController, signupController } from "../controllers/auth.controller.js"
 import { Router } from "express"
+import passport from 'passport';
 
-//esto es una instancia de la clase Router, que nos permite crear rutas de manera modularizada
+import { loginController, signupController } from "../controllers/auth.controller.js"
 
 const router = Router()
 
-//aqui van las rutas relacionadas con la autenticación, por ejemplo, login, signup, logout, etc.
-
-router.post("/login", loginController)
+router.post("/login", passport.authenticate('local', {
+    session: false, //no queremos que passport cree una sesión, porque vamos a usar JWT, que es stateless
+}), loginController) //el controlador propio no es necesario
 router.post("/signup", signupController)
 
 export default router

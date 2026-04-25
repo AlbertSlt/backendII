@@ -1,48 +1,94 @@
 import express from 'express';
 import cookieParser from 'cookie-parser';
+import jwt from 'jsonwebtoken';
+import bcrypt from 'bcrypt';
+import validator from 'validator';
+
+import passport from 'passport';
+import LocalStrategy from 'passport-local';
 
 import userRouter from './routes/user.routes.js'
 import authRouter from './routes/auth.routes.js'
+import userModel from './models/user.model.js';
+import AuthError from './errors/AuthError.js';
+import session from 'express-session';
+import localStrategy from './strategies/local.strategy.js';
 
-//const mi_token = jwt.sign({ email: "test@test.com" }, "secret-key")
-/* function validar() {
-        try {
-        const valida = jwt.verify("eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6InRlc3RAdGVzdC5jb20iLCJpYXQiOjE3NzY2NDE1NjJ9.gw0QeSeaagc-FSZnwwQ4AdlzVizR0iAX1GMs0LOaNpg", "secret-key")
-    } catch (err) {
-        console.error("Error al validar el token:")
-    }
-}
-validar() */
-
-//INICIALIZACIÓN DE LA APP
+//Init
 const app = express()
-/* const mongoStore = MongoStore.create({
-    mongoUrl: "mongodb://127.0.0.1:27017",
-    dbName: "demo-backend", //nombre de la base de datos donde se guardarán las sesiones
+
+/* const localStrategy = new LocalStrategy({
+    usernameField: 'email', //le decimos a passport que el campo que vamos a usar como username es "email", por defecto es "username"
+}, async (email, password, cb) => {
+    console.log("paso por local strategy")
+    console.log("🚀 ~ password:", password)
+    console.log("🚀 ~ email:", email)
+
+    try {
+        const pass = password
+
+        const isEmailValid = validator.isEmail(email)
+
+        if (!isEmailValid) {
+            return cb(null, false, { message: "Email o contraseña no válidos" });
+        }
+
+        const [findUser] = await userModel.find({ email: email })
+
+        const dbPassword = findUser.password
+
+        await bcrypt.compare(pass, dbPassword)
+
+        //const token = jwt.sign({ email: findUser.email, id: findUser._id }, "secret-key")
+        //res.cookie("jwt", token)
+        //res.send({ token })
+        return cb(null, findUser)
+
+    } catch (err) {
+        console.error("Error detallado en el login:", err)
+        // res.status(401).send("No autorizado")
+        const custom_error = new AuthError(err.message || "No autorizado")
+        //next(custom_error) //pasamos el error al manejador global de errores, que se encargará de enviar la respuesta al cliente
+        return cb(custom_error) //pasamos el error al manejador global de errores, que se encargará de enviar la respuesta al cliente
+
+    }
+
+}) */
+
+//Middlewares
+app.use(express.json())
+
+app.use(cookieParser()) 
+app.use(session({
+    secret: "123456", 
+    saveUninitialized: false, 
+    resave: false, 
+/*     store: mongoStore
+ */}))
+
+
+// 1. NUEVO: Inicializamos Passport en Express
+app.use(passport.initialize())
+passport.use(localStrategy)
+
+passport.serializeUser((user, done) => {
+    done(null, user._id) 
 })
- */
-//MIDDLEWARES
-// import mongoose, { mongo } from 'mongoose';
-//parsea la cookie y la agrega a req.cookies
-app.use(express.json()) //parsea el body de las peticiones (POST por ej) y lo agrega a req.body (Del REQUEST, te da el BODY... req.body)
-app.use(cookieParser()) //parsea las cookies y las agrega a req.cookies, es importante que este middleware se ejecute antes de cualquier ruta que necesite acceder a las cookies
 
-/* //tambien puede crear cookies
-app.use(session({ //req.session
-    secret: "123456", //es una cadena de texto que se utiliza para firmar la cookie, es importante que sea secreta y no se comparta
-    saveUninitialized: false, //si es false, no se guarda la sesión si no se ha modificado, es decir, si no se ha agregado nada a la sesión
-    resave: false, //si es false, no se guarda la sesión si no se ha modificado, es decir, si no se ha agregado nada a la sesión
-    store: mongoStore
-})) */
+//endeserialize el primer parametro id viene ed lo que se guardo en serializeuser
+passport.deserializeUser((id, done) => { 
+    console.log("deserializeUser con id:", id)
+    done(null, { _id: id }) //en este caso, solo guardamos el ID en la sesión, pero podríamos guardar más información si quisiéramos, null es para el error, si no hay error, se pone null
+})
 
-//routes
+//Routes
 app.use(userRouter)
 app.use(authRouter)
 
-//manejador global de errores
+//Error handler
 app.use("", (error, req, res, next) => {
-    console.log(error)
-    res.status(500).send("Hubo un error general")
+    res.status(error.code || 500).send(error.message || "Hubo un error general")
 })
 
+console.log ("hola cola")
 export default app
