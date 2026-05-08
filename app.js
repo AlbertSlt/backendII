@@ -1,94 +1,83 @@
 import express from 'express';
-import cookieParser from 'cookie-parser';
-import jwt from 'jsonwebtoken';
-import bcrypt from 'bcrypt';
-import validator from 'validator';
-
 import passport from 'passport';
-import LocalStrategy from 'passport-local';
 
-import userRouter from './routes/user.routes.js'
-import authRouter from './routes/auth.routes.js'
-import userModel from './models/user.model.js';
-import AuthError from './errors/AuthError.js';
-import session from 'express-session';
+import userRouter from './routes/api/v1/user.routes.js';
+import authRouter from './routes/api/v1/auth.routes.js';
 import localStrategy from './strategies/local.strategy.js';
+import githubStrategy from './strategies/github.strategy.js';
+import UserDAO from './dao/user.dao.js';
 
-//Init
+//middlewares
+import cookieParserMiddleware from './middlewares/cookie-parser.middleware.js';
+import jsonBodyMiddleware from './middlewares/json-body.middleware.js';
+import sessionMiddleware from './middlewares/session.middleware.js';
+import jwtStrategy from './strategies/jwt.strategy.js';
+
 const app = express()
 
-/* const localStrategy = new LocalStrategy({
-    usernameField: 'email', //le decimos a passport que el campo que vamos a usar como username es "email", por defecto es "username"
-}, async (email, password, cb) => {
-    console.log("paso por local strategy")
-    console.log("🚀 ~ password:", password)
-    console.log("🚀 ~ email:", email)
+//middlewares de base
+app.use(jsonBodyMiddleware)
+app.use(cookieParserMiddleware)
+app.use(sessionMiddleware)
 
-    try {
-        const pass = password
-
-        const isEmailValid = validator.isEmail(email)
-
-        if (!isEmailValid) {
-            return cb(null, false, { message: "Email o contraseña no válidos" });
-        }
-
-        const [findUser] = await userModel.find({ email: email })
-
-        const dbPassword = findUser.password
-
-        await bcrypt.compare(pass, dbPassword)
-
-        //const token = jwt.sign({ email: findUser.email, id: findUser._id }, "secret-key")
-        //res.cookie("jwt", token)
-        //res.send({ token })
-        return cb(null, findUser)
-
-    } catch (err) {
-        console.error("Error detallado en el login:", err)
-        // res.status(401).send("No autorizado")
-        const custom_error = new AuthError(err.message || "No autorizado")
-        //next(custom_error) //pasamos el error al manejador global de errores, que se encargará de enviar la respuesta al cliente
-        return cb(custom_error) //pasamos el error al manejador global de errores, que se encargará de enviar la respuesta al cliente
-
-    }
-
-}) */
-
-//Middlewares
-app.use(express.json())
-
-app.use(cookieParser()) 
-app.use(session({
-    secret: "123456", 
-    saveUninitialized: false, 
-    resave: false, 
-/*     store: mongoStore
- */}))
-
-
-// 1. NUEVO: Inicializamos Passport en Express
+//configuracion de passport
 app.use(passport.initialize())
+app.use(passport.authenticate('session'))
+
+passport.use(githubStrategy)
 passport.use(localStrategy)
+passport.use('jwt', jwtStrategy)
 
 passport.serializeUser((user, done) => {
-    done(null, user._id) 
+    done(null, user._id)
 })
 
-//endeserialize el primer parametro id viene ed lo que se guardo en serializeuser
-passport.deserializeUser((id, done) => { 
-    console.log("deserializeUser con id:", id)
-    done(null, { _id: id }) //en este caso, solo guardamos el ID en la sesión, pero podríamos guardar más información si quisiéramos, null es para el error, si no hay error, se pone null
+    passport.deserializeUser(async (id, done) => {
+    try {
+        const user = await UserDAO.getUserById(id);
+        done(null, user); 
+    } catch (err) {
+        done(err);
+    }
+});
+
+//logica de mantenimiento
+let maintenance = false;
+
+process.stdin.on("data", (data) => {
+    const input = data.toString().trim();
+    if (input === "maintenance-on") {
+        maintenance = true;
+        console.log("modo mantenimiento activado");
+        return;
+    } else if (input === "maintenance-off") {
+        maintenance = false;
+        console.log("modo mantenimiento desactivado");
+        return;
+    }
 })
 
-//Routes
-app.use(userRouter)
-app.use(authRouter)
+app.use((req, res, next) => {
+    if (maintenance) {
+        res.status(503).send("Service Unavailable - Mantenimiento en curso");
+        return;
+    }
+    next();
+})
+
+//landing page
+app.get('/', (req, res) => {
+    res.send('Servidor Online - API Híbrida en funcionamiento');
+});
+
+app.use('/api/v1/users', userRouter)
+app.use('/api/v1/auth', authRouter)
+app.use('/api/v1', authRouter);
+app.use('/api/v1', userRouter);
 
 //Error handler
 app.use("", (error, req, res, next) => {
     res.status(error.code || 500).send(error.message || "Hubo un error general")
 })
 
-console.log ("hola cola")
 export default app

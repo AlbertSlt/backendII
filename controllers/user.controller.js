@@ -1,24 +1,22 @@
-
-
-
-import jwt from "jsonwebtoken"
-
 const getLandingController = (req, res) => {
-    console.log(req.user)
-    try {
-        if (req.cookies && req.cookies.jwt) {
-            const data = jwt.verify(req.cookies.jwt, "secret-key")
-            res.send("Bienvenido " + data.email)
-        } else {
-            res.send('Logueate')
-        }
-    } catch (err) {
-        res.status(500).send("Hubo un error")
+    if (req.isAuthenticated && req.isAuthenticated()) {
+        return res.send(`Bienvenido ${req.user.email}`);
     }
-}
-    
-const getUserController = (req, res) => {
-    res.send("User info")
-}
+    res.send('Logueate para acceder al sistema');
+};
 
-export { getLandingController, getUserController }
+const getUserController = (req, res) => {
+    if (!req.user) {
+        return res.status(401).json({ status: "error", message: "No autorizado" });
+    }
+
+    res.json({
+        status: "success",
+        data: {
+            email: req.user.email,
+            role: req.user.role
+        }
+    });
+};
+
+export { getLandingController, getUserController };

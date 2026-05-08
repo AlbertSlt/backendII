@@ -1,56 +1,37 @@
-import validator from 'validator';
-import LocalStrategy from 'passport-local';
-import LocalStrategy from 'passport-local';
-
 import bcrypt from 'bcrypt';
-import userModel from './models/user.model.js';
+import { Strategy as LocalStrategy } from 'passport-local';
+
+import UserDAO from '../dao/user.dao.js'; 
+import AuthError from '../errors/AuthError.js';
 
 const config = {
-    usernameField: 'email', //le decimos a passport que el campo que vamos a usar como username es "email", por defecto es "username"
-    passwordField: 'password' //le decimos a passport que el campo que vamos a usar como password es "password", por defecto es "password"
-}
+    usernameField: 'email',
+    passwordField: 'password' 
+};
 
-// ARCHIVO INCOMPLETOOOO! 19.40
-
-
-const localStrategyCallback = async (email, password, cb) => { }
-
-const localStrategy = new LocalStrategy({
-    usernameField: 'email', //le decimos a passport que el campo que vamos a usar como username es "email", por defecto es "username"
-}, async (email, password, cb) => {
-    console.log("paso por local strategy")
-    console.log("🚀 ~ password:", password)
-    console.log("🚀 ~ email:", email)
-
+const localStrategyCallback = async (email, password, cb) => {
     try {
-        const pass = password
+        const user = await UserDAO.getUserByEmail(email);
 
-        const isEmailValid = validator.isEmail(email)
-
-        if (!isEmailValid) {
-            return cb(null, false, { message: "Email o contraseña no válidos" });
+        if (!user) {
+            return cb(null, false, { message: "Credenciales inválidas" });
         }
 
-        const [findUser] = await userModel.find({ email: email })
+        const isPasswordValid = await bcrypt.compare(password, user.password);
 
-        const dbPassword = findUser.password
+        if (!isPasswordValid) {
+            return cb(null, false, { message: "Credenciales inválidas" });
+        }
 
-        await bcrypt.compare(pass, dbPassword)
-
-        //const token = jwt.sign({ email: findUser.email, id: findUser._id }, "secret-key")
-        //res.cookie("jwt", token)
-        //res.send({ token })
-        return cb(null, findUser)
+        return cb(null, user);
 
     } catch (err) {
-        console.error("Error detallado en el login:", err)
-        // res.status(401).send("No autorizado")
-        const custom_error = new AuthError(err.message || "No autorizado")
-        //next(custom_error) //pasamos el error al manejador global de errores, que se encargará de enviar la respuesta al cliente
-        return cb(custom_error) //pasamos el error al manejador global de errores, que se encargará de enviar la respuesta al cliente
-
+        console.error("Error en LocalStrategy:", err);
+        const custom_error = new AuthError("Error interno durante la autenticación");
+        return cb(custom_error);
     }
+};
 
-})
+const localStrategy = new LocalStrategy(config, localStrategyCallback);
 
-export default localStrategy
+export default localStrategy;

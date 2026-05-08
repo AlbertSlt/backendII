@@ -1,53 +1,92 @@
 import validator from "validator"
-import userModel from "../models/user.model.js"
 import jwt from "jsonwebtoken"
 import bcrypt from "bcrypt"
+
 import AuthError from "../errors/AuthError.js"
 import UserDAO from "../dao/user.dao.js"
+import config from "../config/config.js"
 
 const loginController = async (req, res, next) => {
 
-    console.log(req.user)
-
     try {
-        /* TODO LO ANTERIOR SE MOVIO A APP.JS, PORQUE PASSPORT LO MANEJA COMO UNA ESTRATEGIA, Y NO QUEREMOS QUE EL CONTROLADOR SE ENCARGUE DE LA AUTENTICACIÓN, SINO QUE PASSPORT LO HAGA ANTES DE LLEGAR AL CONTROLADOR, Y SI LA AUTENTICACIÓN FALLA, PASSPORT SE ENCARGA DE ENVIAR LA RESPUESTA DE ERROR, Y SI LA AUTENTICACIÓN ES EXITOSA, PASSPORT PASA EL CONTROL AL CONTROLADOR, QUE EN ESTE CASO SOLO SE ENCARGA DE GENERAR EL TOKEN Y ENVIARLO EN LA RESPUESTA */
-        const token = jwt.sign({ email: req.user.email, id: req.user._id }, "secret-key")
+        const token = jwt.sign(
+            {
+                userId: req.user._id,
+                role: req.user.role || "user"
+            },
+            process.env.JWT_SECRET || "secret-key",
+            { expiresIn: "1h" }
+        )
 
-        res.cookie("jwt", token)
-        res.send({ token })
+        res.cookie("authToken", token, {
+            httpOnly: true,
+            secure: config.environment === 'production',
+            sameSite: "lax",
+            maxAge: 60 * 60 * 1000
+        })
+
+        res.status(200).json({
+            status: "success",
+            message: "Login exitoso",
+            token
+        })
 
     } catch (err) {
         console.error("Error detallado en el login:", err)
-        // res.status(401).send("No autorizado")
         const custom_error = new AuthError(err.message || "No autorizado")
-        next(custom_error) //pasamos el error al manejador global de errores, que se encargará de enviar la respuesta al cliente
+        next(custom_error)
     }
 }
 
-const signupController = async (req, res) => {
-    const email = req.body.email
-    const password = req.body.password
+const registerController = async (req, res, next) => {
+    const { email, password } = req.body
 
-    //validator.metodo(string) => booleano
-    const isEmailValid = validator.isEmail(email)
+    if (!validator.isEmail(email) || !validator.isStrongPassword(password)) {
+        return res.status(400).json({ status: "error", message: "Email o contraseña no válidos" })
+    }
 
-    const isPasswordValid = validator.isStrongPassword(password)
-
-    if (!isEmailValid || !isPasswordValid) {
-        res.status(400).send("Email o contraseña no válidos")
-    } else {
-
-        try {
-            const data = await bcrypt.hash(password, 10)
-            const newUser = await UserDAOAO.createUser({
-                email,
-                password: data
-            })
-            res.status(201).send(newUser)
-        } catch (err) {
-            return res.status(500).send("Hubo un error generando el hash")
+    try {
+        const existingUser = await UserDAO.getUserByEmail(email)
+        if (existingUser) {
+            return res.status(409).json({ status: "error", message: "El usuario ya existe" })
         }
+
+        const hashedPassword = await bcrypt.hash(password, 10)
+        const newUser = await UserDAO.createUser({ email, password: hashedPassword })
+
+        const userResponse = {
+            id: newUser._id,
+            email: newUser.email,
+            role: newUser.role
+        }
+
+        res.status(201).json({ status: "success", data: userResponse })
+
+    } catch (err) {
+        console.log("Error detallado en el register:", err)
+        next(err);
     }
 }
 
-export { loginController, signupController }
+const sessionController = (req, res) => {
+    if (!req.session) {
+        return res.status(401).json({
+            status: "error",
+            message: "No hay sesión activa"
+        });
+    }
+
+    const userResponse = req.user ? {
+        id: req.user._id,
+        email: req.user.email,
+        role: req.user.role
+    } : "No autenticado en Passport";
+
+    res.status(200).json({
+        status: "success",
+        session: req.session,
+        user: userResponse
+    });
+};
+
+export { loginController, registerController, sessionController }
